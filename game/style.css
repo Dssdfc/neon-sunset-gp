@@ -1,0 +1,34 @@
+/* Neon Sunset GP page shell: the game itself is drawn on the canvas. */
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%;
+  background: #160a2e radial-gradient(1200px 600px at 50% 0%, #3b1163 0%, #160a2e 60%);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  overflow: hidden;
+}
+#stage {
+  position: fixed; inset: 0;
+  display: grid; place-items: center;
+}
+#game {
+  width: min(100vw, calc(100vh * 16 / 9));
+  height: min(100vh, calc(100vw * 9 / 16));
+  display: block;
+  border-radius: 10px;
+  box-shadow: 0 24px 80px rgba(0,0,0,.65), 0 0 0 2px rgba(255,113,206,.35), 0 0 42px rgba(255,113,206,.25);
+  background: #1b0b38;
+}
+#touch-controls { display: none; }
+@media (pointer: coarse) {
+  #touch-controls {
+    display: flex; position: fixed; left: 0; right: 0; bottom: 14px;
+    justify-content: space-between; padding: 0 18px; pointer-events: none;
+  }
+  #touch-controls button {
+    pointer-events: auto; width: 72px; height: 72px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.5); color: #fff; font-weight: 800;
+    background: rgba(30,10,60,.55); backdrop-filter: blur(4px);
+  }
+  #touch-gas { background: rgba(20,140,70,.6); }
+  #touch-brake { background: rgba(180,40,50,.6); }
+}
