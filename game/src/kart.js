@@ -236,3 +236,65 @@ export function drawBanana(ctx, x, y, scale) {
   ctx.fillRect(-3, -6, 6, 8);
   ctx.restore();
 }
+
+export function drawOilSlick(ctx, x, y, scale) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+  const grad = ctx.createRadialGradient(-8, -4, 2, 0, 0, 42);
+  grad.addColorStop(0, 'rgba(120,90,200,0.85)');
+  grad.addColorStop(0.55, 'rgba(24,20,48,0.92)');
+  grad.addColorStop(1, 'rgba(10,10,24,0.75)');
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.ellipse(0, 0, 44, 13, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = 'rgba(0,245,212,0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.ellipse(-6, -2, 26, 7, -0.15, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = 'rgba(255,255,255,0.75)';
+  ctx.font = '900 15px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('OIL', 0, 5);
+  ctx.restore();
+}
+
+export function drawCoin(ctx, x, y, scale, time) {
+  const squash = Math.abs(Math.cos(time * 4 + x * 0.02));
+  ctx.save();
+  ctx.translate(x, y + Math.sin(time * 3 + x) * 3 * scale);
+  ctx.scale(Math.max(0.18, squash) * scale, scale);
+  const grad = ctx.createRadialGradient(-5, -6, 2, 0, 0, 19);
+  grad.addColorStop(0, '#fff3b0'); grad.addColorStop(0.6, '#ffd60a'); grad.addColorStop(1, '#f59f00');
+  ctx.fillStyle = grad;
+  ctx.beginPath(); ctx.arc(0, 0, 18, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#fff8d6'; ctx.lineWidth = 3; ctx.stroke();
+  ctx.fillStyle = '#9a6a00';
+  ctx.font = '900 19px "Segoe UI", sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText('★', 0, 1);
+  ctx.restore();
+}
+
+export function drawMissile(ctx, x, y, scale, time) {
+  ctx.save();
+  ctx.translate(x, y + Math.sin(time * 18) * 2 * scale);
+  ctx.scale(scale, scale);
+  // Flame trail
+  const flame = ctx.createLinearGradient(0, 18, 0, 58);
+  flame.addColorStop(0, '#fff3b0'); flame.addColorStop(0.5, '#ff8500'); flame.addColorStop(1, 'rgba(255,46,136,0)');
+  ctx.fillStyle = flame;
+  ctx.beginPath(); ctx.moveTo(-8, 16); ctx.lineTo(8, 16); ctx.lineTo(0, 58); ctx.closePath(); ctx.fill();
+  // Body, nose up-screen (away from camera)
+  ctx.fillStyle = '#e9ecef';
+  roundRect(ctx, -11, -30, 22, 48, 10); ctx.fill();
+  ctx.fillStyle = '#ef476f';
+  ctx.beginPath(); ctx.moveTo(-11, -22); ctx.quadraticCurveTo(0, -52, 11, -22); ctx.closePath(); ctx.fill();
+  for (const side of [-1, 1]) {
+    ctx.fillStyle = '#4361ee';
+    ctx.beginPath();
+    ctx.moveTo(side * 10, 4); ctx.lineTo(side * 26, 24); ctx.lineTo(side * 10, 20);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#118ab2';
+  ctx.beginPath(); ctx.arc(0, -12, 6, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}

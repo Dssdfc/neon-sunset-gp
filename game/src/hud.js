@@ -1,5 +1,7 @@
 // Heads-up display, title screen, countdown lights and the results table.
 import { VIEW, TOTAL_LAPS, ITEM_TYPES } from './config.js';
+import { TRACKS } from './tracks.js';
+import { ITEM_DEFS } from './items.js';
 
 const W = VIEW.width;
 const H = VIEW.height;
@@ -30,7 +32,7 @@ export function drawHud(ctx, state) {
 
   // Lap + position panel, top left
   ctx.fillStyle = 'rgba(18,6,42,0.62)';
-  panel(ctx, 24, 22, 252, 104); ctx.fill();
+  panel(ctx, 24, 22, 276, 132); ctx.fill();
   ctx.strokeStyle = 'rgba(255,113,206,0.55)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.fillStyle = '#ffd166';
   ctx.font = '900 30px "Segoe UI", sans-serif';
@@ -42,6 +44,11 @@ export function drawHud(ctx, state) {
   ctx.font = '700 17px "Segoe UI", sans-serif';
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
   ctx.fillText(`of ${state.racers.length} karts`, 150, 112);
+  ctx.font = '800 16px "Segoe UI", sans-serif';
+  ctx.fillStyle = '#7bf1ff';
+  ctx.fillText(`${state.track?.icon || ''} ${state.track?.name || 'Sunset Bay'}`, 44, 140);
+  ctx.fillStyle = '#ffd60a';
+  ctx.fillText(`★ ${player.coins || 0}`, 238, 140);
 
   // Race clock, top centre
   ctx.fillStyle = 'rgba(18,6,42,0.55)';
@@ -75,6 +82,8 @@ export function drawHud(ctx, state) {
   if (player.starTimer > 0) effects.push(['⭐ STAR', player.starTimer, '#ffd60a']);
   if (player.shieldTimer > 0) effects.push(['🛡 SHIELD', player.shieldTimer, '#00bbf9']);
   if (player.boostTimer > 0) effects.push(['🔥 TURBO', player.boostTimer, '#ff8500']);
+  if (player.magnetTimer > 0) effects.push(['🧲 MAGNET', player.magnetTimer, '#e63946']);
+  if ((state.missiles || []).some((m) => m.owner === player.index)) effects.push(['🚀 MISSILE AWAY', 1, '#ef476f']);
   effects.forEach(([label, t, color], i) => {
     ctx.fillStyle = 'rgba(18,6,42,0.6)';
     panel(ctx, W - 176, 136 + i * 40, 152, 34, 10); ctx.fill();
@@ -107,6 +116,26 @@ export function drawHud(ctx, state) {
   drawMinimap(ctx, state);
   drawStandings(ctx, state);
 
+  if (player.driftCombo > 1) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = '900 34px "Segoe UI", sans-serif';
+    ctx.lineWidth = 8; ctx.strokeStyle = 'rgba(24,4,52,0.85)';
+    const label = `💨 DRIFT COMBO x${player.driftCombo}`;
+    ctx.strokeText(label, W / 2, H - 168);
+    ctx.fillStyle = '#7bf1ff'; ctx.fillText(label, W / 2, H - 168);
+    ctx.restore();
+  }
+  if (state.shortcutHint) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.font = '900 26px "Segoe UI", sans-serif';
+    ctx.lineWidth = 7; ctx.strokeStyle = 'rgba(24,4,52,0.85)';
+    ctx.strokeText('➡ SHORTCUT SHOULDER — HOLD THE GOLD LINE!', W / 2, H - 128);
+    ctx.fillStyle = '#ffd60a';
+    ctx.fillText('➡ SHORTCUT SHOULDER — HOLD THE GOLD LINE!', W / 2, H - 128);
+    ctx.restore();
+  }
   if (message && messageTimer > 0) {
     const alpha = Math.min(1, messageTimer);
     ctx.save();
@@ -132,11 +161,11 @@ function drawStandings(ctx, state) {
   const sorted = [...state.racers].sort((a, b) => b.progress - a.progress);
   ctx.save();
   ctx.fillStyle = 'rgba(18,6,42,0.5)';
-  panel(ctx, 24, 140, 196, 26 + sorted.length * 25); ctx.fill();
+  panel(ctx, 24, 166, 196, 26 + sorted.length * 25); ctx.fill();
   ctx.font = '800 15px "Segoe UI", sans-serif';
   ctx.textAlign = 'left';
   sorted.forEach((racer, i) => {
-    const y = 168 + i * 25;
+    const y = 194 + i * 25;
     ctx.fillStyle = racer.isPlayer ? '#ffe66d' : 'rgba(255,255,255,0.88)';
     ctx.fillText(`${i + 1}. ${racer.name}`, 42, y);
     if (racer.finished) {
@@ -214,21 +243,96 @@ export function drawTitle(ctx, state) {
 
   ctx.font = '700 24px "Segoe UI", sans-serif';
   ctx.fillStyle = '#ffffff';
-  ctx.fillText('8 karts · 3 laps · item boxes · one sunset to rule them all', W / 2, 268);
+  ctx.fillText('CHAMPIONSHIP · 4 TRACKS · 7 ITEMS · BOOST PADS · SHORTCUTS · WEATHER', W / 2, 268);
+
+  drawTrackSelectCards(ctx, state);
+  drawItemDex(ctx, state);
 
   const pulse = 0.72 + 0.28 * Math.sin(state.time * 4);
   ctx.save();
   ctx.globalAlpha = pulse;
-  ctx.font = '900 38px "Segoe UI", sans-serif';
+  ctx.font = '900 34px "Segoe UI", sans-serif';
   ctx.fillStyle = '#ffe66d';
-  ctx.fillText('PRESS ENTER OR CLICK TO RACE', W / 2, H - 148);
+  ctx.fillText('◀ ▶ CHOOSE TRACK · ENTER TO RACE', W / 2, H - 34);
   ctx.restore();
+  ctx.restore();
+}
 
-  ctx.font = '600 20px "Segoe UI", sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.92)';
-  ctx.fillText('↑ / W accelerate    ↓ / S brake    ← → / A D steer    SPACE use item    Z drift', W / 2, H - 104);
-  ctx.fillText('Grab a ? box for Turbo, Shield, Banana or Star. Cross the line first!', W / 2, H - 72);
+export function drawTrackSelectCards(ctx, state) {
+  const selected = state.selectedTrack || 0;
+  const cardW = 272, cardH = 196, gap = 18;
+  const startX = W / 2 - (cardW * 4 + gap * 3) / 2;
+  const y = 292;
+  TRACKS.forEach((track, i) => {
+    const x = startX + i * (cardW + gap);
+    const isSel = i === selected;
+    ctx.save();
+    if (isSel) { ctx.shadowColor = '#ffe66d'; ctx.shadowBlur = 26; }
+    const grad = ctx.createLinearGradient(x, y, x, y + cardH);
+    grad.addColorStop(0, track.sky[1]); grad.addColorStop(0.62, track.card[0]); grad.addColorStop(1, track.card[1]);
+    ctx.fillStyle = grad;
+    panel(ctx, x, y, cardW, cardH, 18); ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = isSel ? '#ffe66d' : 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = isSel ? 5 : 2;
+    panel(ctx, x, y, cardW, cardH, 18); ctx.stroke();
+    // Mini circuit loop on the card
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 7; ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (let k = 0; k <= 44; k++) {
+      const t = (k / 44) * Math.PI * 2;
+      const wob = 1 + 0.18 * Math.sin(t * (2 + i) + i);
+      const px = x + cardW / 2 + Math.cos(t) * 78 * wob;
+      const py = y + 78 + Math.sin(t) * 42 * (1 + 0.14 * Math.cos(t * 2 + i));
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+    ctx.fillStyle = '#ffe66d';
+    ctx.beginPath(); ctx.arc(x + cardW / 2, y + 36, 6, 0, Math.PI * 2); ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.font = '34px "Segoe UI", sans-serif';
+    ctx.fillText(track.icon, x + 34, y + 44);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 25px "Segoe UI", sans-serif';
+    ctx.fillText(track.name.toUpperCase(), x + cardW / 2, y + 148);
+    ctx.font = '700 16px "Segoe UI", sans-serif';
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillText(track.tagline, x + cardW / 2, y + 172);
+    ctx.fillStyle = '#ffe66d';
+    ctx.font = '900 17px "Segoe UI", sans-serif';
+    ctx.fillText(isSel ? `▶ SELECTED ${track.difficulty}` : track.difficulty, x + cardW / 2, y + 194 - 6);
+    ctx.restore();
+  });
+}
+
+export function drawItemDex(ctx, state) {
+  const items = Object.values(ITEM_DEFS);
+  const boxW = 158, gap = 10;
+  const startX = W / 2 - (boxW * items.length + gap * (items.length - 1)) / 2;
+  const y = 512;
+  ctx.save();
+  ctx.textAlign = 'center';
+  items.forEach((item, i) => {
+    const x = startX + i * (boxW + gap);
+    ctx.fillStyle = 'rgba(18,6,42,0.72)';
+    panel(ctx, x, y, boxW, 92, 14); ctx.fill();
+    ctx.strokeStyle = item.color; ctx.lineWidth = 2;
+    panel(ctx, x, y, boxW, 92, 14); ctx.stroke();
+    ctx.font = '36px "Segoe UI", sans-serif';
+    ctx.fillText(item.icon, x + boxW / 2, y + 42);
+    ctx.fillStyle = item.color;
+    ctx.font = '900 16px "Segoe UI", sans-serif';
+    ctx.fillText(item.label, x + boxW / 2, y + 66);
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.font = '600 12.5px "Segoe UI", sans-serif';
+    ctx.fillText(item.blurb, x + boxW / 2, y + 84);
+  });
+  ctx.font = '700 19px "Segoe UI", sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  ctx.fillText('↑ accelerate · ←→ steer · SPACE item · Z drift-combo · gold shoulder = shortcut · green pads = boost', W / 2, y + 126);
   ctx.restore();
+  void state;
 }
 
 export function drawCountdown(ctx, state) {
@@ -288,7 +392,7 @@ export function drawResults(ctx, state) {
   ctx.fillText(headline, W / 2, 128);
   ctx.font = '700 24px "Segoe UI", sans-serif';
   ctx.fillStyle = '#fff';
-  ctx.fillText(`Your time ${formatTime(state.player.finishTime)} · best lap ${formatTime(state.player.bestLap)}`, W / 2, 172);
+  ctx.fillText(`${state.track?.icon || ''} ${state.track?.name || ''} · your time ${formatTime(state.player.finishTime)} · best lap ${formatTime(state.player.bestLap)} · ★ ${state.player.coins || 0} coins`, W / 2, 172);
 
   const tableX = W / 2 - 330, tableY = 204, rowH = 46;
   ctx.fillStyle = 'rgba(18,6,42,0.85)';

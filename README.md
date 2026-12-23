@@ -4,7 +4,9 @@
 [![rank](https://make.fun/badge/best-kart-racer-game-20261222-1600/Dssdfc/neon-sunset-gp/rank.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
 [![reward](https://make.fun/badge/best-kart-racer-game-20261222-1600/Dssdfc/neon-sunset-gp/reward.svg)](https://make.fun/bounty/best-kart-racer-game-20261222-1600?utm_source=github&utm_medium=readme&utm_campaign=best-kart-racer-game-20261222-1600)
 
-Neon Sunset GP is a complete kart racer in the browser: 8 karts on a starting grid race 3 laps of Sunset Bay Circuit at golden hour, grabbing item boxes for Turbo, Shield, Banana and Star power, drifting for boost, and crossing the chequered line first. Pseudo-3D segmented road, rival AI with rubber-banding, lap counter, live standings, minimap, countdown lights, results table and a generated WebAudio soundtrack — no assets, no network, works offline from static files.
+Neon Sunset GP Championship is a complete kart racer in the browser: 8 karts race 3 laps across **4 selectable tracks** — Sunset Bay, Neon Night Market (rain), Snowpeak Pass (snow) and Desert Dunes (heat haze) — grabbing item boxes for **7 items**: Turbo, Shield, Banana, Star, homing Missile, Oil Slick and Magnet. Boost pads, coin arcs, a signed shortcut shoulder, drift combos, rival AI with rubber-banding, lap counter, live standings, minimap, countdown lights, results table and a generated WebAudio soundtrack — no assets, no network, works offline from static files.
+
+Pick a track with ←/→ or a click on the title screen, then ENTER to race.
 
 ## Run it
 

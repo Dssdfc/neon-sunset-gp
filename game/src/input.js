@@ -5,7 +5,7 @@ export const input = {
   left: false, right: false, up: false, down: false,
   item: false, drift: false,
   itemPressed: false, confirmPressed: false, pausePressed: false, mutePressed: false,
-  mouseX: 0.5, mouseDown: false,
+  mouseX: 0.5, mouseY: 0.5, mouseDown: false,
 };
 
 const held = new Set();
@@ -35,12 +35,14 @@ export function initInput(canvas, onFirstGesture) {
   canvas.addEventListener('pointermove', (e) => {
     const rect = canvas.getBoundingClientRect();
     input.mouseX = (e.clientX - rect.left) / rect.width;
+    input.mouseY = (e.clientY - rect.top) / rect.height;
   });
   canvas.addEventListener('pointerdown', (e) => {
     input.mouseDown = true;
     input.confirmPressed = true;
     const rect = canvas.getBoundingClientRect();
     input.mouseX = (e.clientX - rect.left) / rect.width;
+    input.mouseY = (e.clientY - rect.top) / rect.height;
     onFirstGesture();
   });
   window.addEventListener('pointerup', () => { input.mouseDown = false; });

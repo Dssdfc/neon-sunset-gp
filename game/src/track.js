@@ -20,6 +20,10 @@ function addSegment(curve, y) {
     sprites: [],
     itemBoxes: [],
     bananas: [],
+    oils: [],
+    coins: [],
+    boostPad: null,
+    shortcut: false,
     cars: [],
     p1: { world: { x: 0, y: lastY(), z: n * SEGMENT_LENGTH }, camera: {}, screen: {} },
     p2: { world: { x: 0, y, z: (n + 1) * SEGMENT_LENGTH }, camera: {}, screen: {} },
@@ -62,16 +66,14 @@ function addDownhillToEnd(n = 60) {
   addRoad(n, n, n, -CURVE.easy, -lastY() / SEGMENT_LENGTH);
 }
 
-const SCENERY = ['palm', 'neonSign', 'lamp', 'billboard', 'rock', 'umbrella', 'tower'];
-
-function scatterScenery() {
+function scatterScenery(sceneryKinds) {
   for (let n = 10; n < segments.length; n += 2) {
     const seg = segments[n];
     const side = n % 4 === 0 ? -1 : 1;
-    const kind = SCENERY[(n * 7) % SCENERY.length];
+    const kind = sceneryKinds[(n * 7) % sceneryKinds.length];
     seg.sprites.push({ kind, offset: side * (2.1 + ((n * 13) % 10) / 6), seed: n });
     if (n % 6 === 0) {
-      seg.sprites.push({ kind: 'palm', offset: -side * (2.4 + ((n * 11) % 8) / 5), seed: n + 1 });
+      seg.sprites.push({ kind: sceneryKinds[(n * 3 + 1) % sceneryKinds.length], offset: -side * (2.4 + ((n * 11) % 8) / 5), seed: n + 1 });
     }
     if (n % 18 === 0) seg.sprites.push({ kind: 'lamp', offset: -1.25, seed: n + 2 });
     if (n % 18 === 9) seg.sprites.push({ kind: 'lamp', offset: 1.25, seed: n + 3 });
@@ -94,30 +96,70 @@ function placeItemBoxes() {
   }
 }
 
-export function buildTrack() {
+function placeBoostPadsAndCoins() {
+  // Glowing boost pads on straights, coin arcs through corners, and one
+  // signed shortcut shoulder that rewards a brave racing line.
+  const total = segments.length;
+  for (let i = 0; i < 7; i++) {
+    const seg = segments[Math.floor(total * (0.08 + i * 0.13)) % total];
+    seg.boostPad = { offset: [-0.45, 0.4, 0, -0.4, 0.45, 0, -0.35][i] };
+  }
+  for (let arc = 0; arc < 10; arc++) {
+    const start = Math.floor(total * (0.05 + arc * 0.095));
+    for (let k = 0; k < 5; k++) {
+      const seg = segments[(start + k * 2) % total];
+      seg.coins.push({ offset: Math.sin(k / 4 * Math.PI) * 0.55 - 0.27, taken: false, respawnAt: 0 });
+    }
+  }
+  const cutStart = Math.floor(total * 0.58);
+  for (let k = 0; k < 26; k++) segments[(cutStart + k) % total].shortcut = true;
+  segments[cutStart].sprites.push({ kind: 'shortcutSign', offset: 1.45, seed: 7 });
+  segments[(cutStart + 13) % total].sprites.push({ kind: 'shortcutSign', offset: 1.45, seed: 8 });
+}
+
+const LAYOUTS = {
+  bay() {
+    addStraight(18); addCurve(28, CURVE.easy, HILL.low); addHill(24, HILL.medium);
+    addCurve(30, CURVE.medium, HILL.none); addSCurves();
+    addCurve(26, -CURVE.hard, HILL.low); addHill(22, -HILL.medium);
+    addCurve(34, CURVE.hard, HILL.medium); addStraight(16);
+    addCurve(24, -CURVE.medium, -HILL.low); addHill(26, HILL.high);
+    addCurve(30, CURVE.medium, -HILL.medium); addSCurves(); addDownhillToEnd(50);
+  },
+  market() {
+    addStraight(14); addCurve(22, CURVE.hard, HILL.none); addCurve(22, -CURVE.hard, HILL.low);
+    addSCurves(); addCurve(28, CURVE.medium, HILL.medium); addStraight(12);
+    addCurve(24, -CURVE.hard, -HILL.low); addSCurves();
+    addCurve(30, CURVE.hard, HILL.low); addHill(20, HILL.medium);
+    addCurve(26, -CURVE.medium, -HILL.medium); addDownhillToEnd(44);
+  },
+  peak() {
+    addHill(26, HILL.high); addCurve(26, CURVE.hard, HILL.medium);
+    addCurve(24, -CURVE.hard, HILL.low); addSCurves();
+    addHill(24, HILL.high); addCurve(30, -CURVE.hard, -HILL.low);
+    addStraight(12); addCurve(28, CURVE.hard, HILL.medium);
+    addSCurves(); addCurve(24, -CURVE.medium, -HILL.high); addDownhillToEnd(56);
+  },
+  dunes() {
+    addStraight(22); addHill(28, HILL.high); addCurve(30, CURVE.medium, -HILL.medium);
+    addHill(24, HILL.medium); addSCurves(); addStraight(18);
+    addCurve(32, -CURVE.hard, HILL.high); addHill(26, -HILL.high);
+    addCurve(28, CURVE.hard, HILL.low); addSCurves(); addDownhillToEnd(48);
+  },
+};
+
+export function buildTrack(trackDef) {
   segments = [];
-  addStraight(18);
-  addCurve(28, CURVE.easy, HILL.low);
-  addHill(24, HILL.medium);
-  addCurve(30, CURVE.medium, HILL.none);
-  addSCurves();
-  addCurve(26, -CURVE.hard, HILL.low);
-  addHill(22, -HILL.medium);
-  addCurve(34, CURVE.hard, HILL.medium);
-  addStraight(16);
-  addCurve(24, -CURVE.medium, -HILL.low);
-  addHill(26, HILL.high);
-  addCurve(30, CURVE.medium, -HILL.medium);
-  addSCurves();
-  addDownhillToEnd(50);
+  (LAYOUTS[trackDef?.layout] || LAYOUTS.bay)();
   // Flatten the start/finish straight so the grid sits level.
   for (let n = 0; n < 12; n++) {
     segments[n].p1.world.y = 0;
     segments[n].p2.world.y = 0;
     segments[n].curve = 0;
   }
-  scatterScenery();
+  scatterScenery(trackDef?.scenery || ['palm', 'neonSign', 'lamp', 'billboard', 'rock', 'umbrella', 'tower']);
   placeItemBoxes();
+  placeBoostPadsAndCoins();
   trackLength = segments.length * SEGMENT_LENGTH;
   return { segments, trackLength };
 }

@@ -1,7 +1,9 @@
-// Neon Sunset GP — a complete kart racer in the browser.
-// Race 7 rival karts over 3 laps of Sunset Bay Circuit: grab item boxes for
-// Turbo, Shield, Banana and Star power, drift for boost, and cross the
-// chequered line first. Keyboard, mouse and touch all drive.
+// Neon Sunset GP Championship — a complete kart racer in the browser.
+// Four selectable tracks (Sunset Bay, Neon Night Market, Snowpeak Pass,
+// Desert Dunes) with rain, snow and heat weather; seven items (Turbo,
+// Shield, Banana, Star, homing Missile, Oil Slick, Magnet); boost pads,
+// coin arcs, a signed shortcut shoulder and drift combos. Race 7 rivals
+// over 3 laps and cross the chequered line first.
 import {
   SEGMENT_LENGTH, PLAYER_Z, MAX_SPEED, ACCEL, BRAKE, DECEL, OFFROAD_DECEL,
   OFFROAD_LIMIT, CENTRIFUGAL, TOTAL_LAPS, RACER_COUNT, COUNTDOWN_SECONDS,
@@ -12,11 +14,13 @@ import { renderRace } from './render.js';
 import { drawHud, drawTitle, drawCountdown, drawResults, drawPaused } from './hud.js';
 import { initInput, input, consumePresses } from './input.js';
 import { initAudio, setEngine, sfx, toggleMute, isMuted } from './audio.js';
+import { TRACKS } from './tracks.js';
+import { ITEM_DEFS, randomItemForRank } from './items.js';
 
 const canvas = document.getElementById('game');
 const ctx = canvas.getContext('2d');
 
-const { segments, trackLength } = buildTrack();
+let { segments, trackLength } = buildTrack(TRACKS[0]);
 const shotMode = new URLSearchParams(location.search).get('shot');
 
 const state = {
@@ -40,6 +44,11 @@ const state = {
   player: null,
   racing: false,
   finishCelebration: 0,
+  track: TRACKS[0],
+  selectedTrack: 0,
+  missiles: [],
+  shortcutHint: false,
+  selectCooldown: 0,
 };
 
 function makeRacer(i) {
@@ -72,11 +81,16 @@ function makeRacer(i) {
     bestLap: null,
     lapStart: 0,
     itemCooldown: 0,
+    magnetTimer: 0,
+    coins: 0,
+    driftCombo: 0,
+    driftChainTimer: 0,
   };
 }
 
 function resetRace() {
-  for (const seg of segments) { seg.cars = []; seg.bananas = []; for (const b of seg.itemBoxes) b.taken = false; }
+  for (const seg of segments) { seg.cars = []; seg.bananas = []; seg.oils = []; for (const b of seg.itemBoxes) b.taken = false; for (const c of seg.coins) c.taken = false; }
+  state.missiles = [];
   state.racers = [];
   // Player last on the grid: rivals take slots 0..6, player slot 7.
   for (let i = 1; i < RACER_COUNT; i++) state.racers.push(makeRacer(i));
@@ -96,6 +110,15 @@ function resetRace() {
   placeRacersOnSegments();
 }
 
+function selectTrack(index) {
+  state.selectedTrack = ((index % TRACKS.length) + TRACKS.length) % TRACKS.length;
+  state.track = TRACKS[state.selectedTrack];
+  ({ segments, trackLength } = buildTrack(state.track));
+  state.segments = segments;
+  state.trackLength = trackLength;
+  resetRace();
+}
+
 function placeRacersOnSegments() {
   for (const seg of segments) seg.cars = [];
   for (const racer of state.racers) {
@@ -108,13 +131,7 @@ function showMessage(text, seconds = 2.2) {
   state.messageTimer = seconds;
 }
 
-function randomItem(rank) {
-  // Rubber-band the item table: leaders get defence, trailers get speed.
-  const roll = Math.random();
-  if (rank <= 2) return roll < 0.45 ? 'banana' : roll < 0.8 ? 'shield' : 'turbo';
-  if (rank >= 6) return roll < 0.45 ? 'turbo' : roll < 0.75 ? 'star' : 'shield';
-  return roll < 0.34 ? 'turbo' : roll < 0.58 ? 'shield' : roll < 0.82 ? 'banana' : 'star';
-}
+function randomItem(rank) { return randomItemForRank(rank); }
 
 function rankOf(racer) {
   return [...state.racers].sort((a, b) => b.progress - a.progress).indexOf(racer) + 1;
@@ -138,6 +155,24 @@ function useItem(racer) {
     const seg = findSegment(racer.z - SEGMENT_LENGTH * 2);
     seg.bananas.push({ offset: racer.offset, owner: racer.index, age: 0 });
     if (racer.isPlayer) { sfx.banana(); showMessage('🍌 BANANA DROPPED'); }
+  } else if (item === 'oil') {
+    const seg = findSegment(racer.z - SEGMENT_LENGTH * 2);
+    seg.oils.push({ offset: racer.offset, owner: racer.index, age: 0 });
+    if (racer.isPlayer) { sfx.banana(); showMessage('🛢 OIL SLICK!'); }
+  } else if (item === 'missile') {
+    const ahead = [...state.racers]
+      .filter((r) => r !== racer && !r.finished)
+      .sort((a, b) => Math.abs(a.progress - racer.progress) - Math.abs(b.progress - racer.progress))
+      .find((r) => r.progress > racer.progress) || null;
+    state.missiles.push({
+      z: increase(racer.z, SEGMENT_LENGTH * 3, trackLength),
+      offset: racer.offset, owner: racer.index,
+      target: ahead ? ahead.index : null, life: 6,
+    });
+    if (racer.isPlayer) { sfx.turbo(); showMessage(ahead ? `🚀 MISSILE → ${ahead.name.toUpperCase()}!` : '🚀 MISSILE AWAY!'); }
+  } else if (item === 'magnet') {
+    racer.magnetTimer = 7;
+    if (racer.isPlayer) { sfx.shield(); showMessage('🧲 MAGNET ON!'); }
   }
 }
 
@@ -176,10 +211,12 @@ function updatePlayer(dt) {
     state.playerX += dx * steer * 0.9;
     player.driftTime = (player.driftTime || 0) + dt;
     if (player.driftTime > 0.85) {
-      player.boostTimer = Math.max(player.boostTimer, 1.1);
+      player.driftCombo = Math.min(5, (player.driftCombo || 0) + 1);
+      player.driftChainTimer = 4;
+      player.boostTimer = Math.max(player.boostTimer, 0.9 + player.driftCombo * 0.35);
       player.driftTime = 0;
       sfx.drift();
-      showMessage('💨 DRIFT BOOST!', 1.2);
+      showMessage(player.driftCombo > 1 ? `💨 DRIFT COMBO x${player.driftCombo}!` : '💨 DRIFT BOOST!', 1.2);
     }
   } else {
     player.driftTime = 0;
@@ -226,6 +263,14 @@ function updatePlayer(dt) {
   }
   collectItems(player, playerSegment);
   checkBananas(player, playerSegment);
+  checkOils(player, playerSegment);
+  collectCoins(player, playerSegment);
+  checkBoostPad(player, playerSegment);
+  state.shortcutHint = Boolean(playerSegment.shortcut);
+  if (playerSegment.shortcut && state.playerX > 1.02 && state.playerX < 1.62 && player.starTimer <= 0) {
+    // Gold shortcut shoulder: no off-road scrub, slight speed bonus.
+    player.speed = Math.min(MAX_SPEED * 1.18, player.speed + ACCEL * dt * 0.8);
+  }
 }
 
 function updateLap(racer, oldZ) {
@@ -265,7 +310,7 @@ function collectItems(racer, segment) {
       racer.itemCooldown = 1.2;
       if (racer.isPlayer) {
         sfx.pickup();
-        showMessage(`${{ turbo: '🔥', shield: '🛡', banana: '🍌', star: '⭐' }[racer.item]} GOT ${racer.item.toUpperCase()}!`, 1.5);
+        showMessage(`${ITEM_DEFS[racer.item].icon} GOT ${ITEM_DEFS[racer.item].label}!`, 1.5);
       } else {
         racer.useItemAt = state.time + 1 + Math.random() * 2.5;
       }
@@ -285,6 +330,65 @@ function checkBananas(racer, segment) {
   }
 }
 
+function checkOils(racer, segment) {
+  for (let i = segment.oils.length - 1; i >= 0; i--) {
+    const oil = segment.oils[i];
+    if (oil.owner === racer.index && oil.age < 1.2) continue;
+    if (overlap(racer.offset, 0.55, oil.offset, 0.6, 1) && racer.spinTimer <= 0) {
+      segment.oils.splice(i, 1);
+      if (racer.isPlayer) showMessage('🛢 OIL SLICK!', 1.4);
+      hitHazard(racer);
+    }
+  }
+}
+
+function collectCoins(racer, segment) {
+  const reach = racer.magnetTimer > 0 ? 1.5 : 0.55;
+  for (const coin of segment.coins) {
+    if (coin.taken) continue;
+    if (Math.abs(racer.offset - coin.offset) < reach) {
+      coin.taken = true;
+      coin.respawnAt = state.time + 9;
+      racer.coins = (racer.coins || 0) + 1;
+      if (racer.isPlayer && racer.coins % 10 === 0) {
+        racer.boostTimer = Math.max(racer.boostTimer, 1.4);
+        showMessage(`★ ${racer.coins} COINS — BOOST!`, 1.4);
+        sfx.pickup();
+      }
+    }
+  }
+}
+
+function checkBoostPad(racer, segment) {
+  if (!segment.boostPad) return;
+  if (Math.abs(racer.offset - segment.boostPad.offset) < 0.42 && racer.boostTimer < 0.6) {
+    racer.boostTimer = Math.max(racer.boostTimer, 1.6);
+    if (racer.isPlayer) { sfx.turbo(); showMessage('⚡ BOOST PAD!', 1.1); }
+  }
+}
+
+function updateMissiles(dt) {
+  for (let i = state.missiles.length - 1; i >= 0; i--) {
+    const missile = state.missiles[i];
+    missile.life -= dt;
+    missile.z = increase(missile.z, dt * MAX_SPEED * 1.55, trackLength);
+    const target = state.racers.find((r) => r.index === missile.target);
+    if (target) missile.offset += Math.max(-dt * 2.2, Math.min(dt * 2.2, (target.offset - missile.offset) * dt * 5));
+    let hit = false;
+    for (const racer of state.racers) {
+      if (racer.index === missile.owner || racer.finished) continue;
+      const dz = Math.abs(((racer.z - missile.z + trackLength * 1.5) % trackLength) - trackLength / 2);
+      if (dz < SEGMENT_LENGTH * 1.1 && Math.abs(racer.offset - missile.offset) < 0.55) {
+        hitHazard(racer);
+        if (missile.owner === state.player.index) showMessage(`🚀 HIT ${racer.name.toUpperCase()}!`, 1.6);
+        hit = true;
+        break;
+      }
+    }
+    if (hit || missile.life <= 0) state.missiles.splice(i, 1);
+  }
+}
+
 function updateRival(racer, dt) {
   const segment = findSegment(racer.z);
   const curveLoad = Math.abs(segment.curve) / 6;
@@ -297,6 +401,8 @@ function updateRival(racer, dt) {
   if (boosting) target = MAX_SPEED * 1.24;
   if (racer.spinTimer > 0) target = MAX_SPEED * 0.12;
   if (racer.finished) target = MAX_SPEED * 0.55;
+  const magnetAhead = state.racers.some((r) => r !== racer && r.magnetTimer > 0 && r.progress < racer.progress && racer.progress - r.progress < 0.05);
+  if (magnetAhead) target *= 0.82;
   racer.speed += Math.sign(target - racer.speed) * Math.min(Math.abs(target - racer.speed), ACCEL * dt * 0.9);
   racer.speedRatio = racer.speed / MAX_SPEED;
 
@@ -321,6 +427,9 @@ function updateRival(racer, dt) {
   updateLap(racer, oldZ);
   collectItems(racer, findSegment(racer.z));
   checkBananas(racer, findSegment(racer.z));
+  checkOils(racer, findSegment(racer.z));
+  collectCoins(racer, findSegment(racer.z));
+  checkBoostPad(racer, findSegment(racer.z));
   if (racer.item && racer.useItemAt && state.time >= racer.useItemAt) useItem(racer);
 }
 
@@ -330,6 +439,11 @@ function tickTimers(racer, dt) {
   racer.starTimer = Math.max(0, racer.starTimer - dt);
   racer.spinTimer = Math.max(0, racer.spinTimer - dt);
   racer.itemCooldown = Math.max(0, racer.itemCooldown - dt);
+  racer.magnetTimer = Math.max(0, (racer.magnetTimer || 0) - dt);
+  if (racer.driftChainTimer > 0) {
+    racer.driftChainTimer -= dt;
+    if (racer.driftChainTimer <= 0) racer.driftCombo = 0;
+  }
 }
 
 function update(dt) {
@@ -348,9 +462,22 @@ function update(dt) {
   state.hillOffset = increase(state.hillOffset, 0.0022 * playerSegment.curve * speedRatio * dt * 60, 1);
 
   if (state.phase === 'title') {
-    // Slow attract-mode roll past the grid.
+    // Slow attract-mode roll past the grid; arrows/click choose the track.
     state.position = increase(state.position, dt * MAX_SPEED * 0.16, trackLength);
-    if (presses.confirm) startCountdown();
+    state.selectCooldown = Math.max(0, state.selectCooldown - dt);
+    if (state.selectCooldown <= 0 && (input.left || input.right)) {
+      selectTrack(state.selectedTrack + (input.right ? 1 : -1));
+      state.selectCooldown = 0.32;
+      sfx.pickup();
+    }
+    if (presses.confirm) {
+      // A click on a track card selects it; Enter starts the race.
+      if (input.mouseDown && input.mouseY > 0.4 && input.mouseY < 0.68) {
+        const idx = Math.min(3, Math.max(0, Math.floor(input.mouseX * 4)));
+        if (idx !== state.selectedTrack) { selectTrack(idx); return; }
+      }
+      startCountdown();
+    }
     return;
   }
 
@@ -383,7 +510,12 @@ function update(dt) {
         if (box.taken && state.time >= box.respawnAt) box.taken = false;
       }
       for (const banana of seg.bananas) banana.age += dt;
+      for (const oil of seg.oils) oil.age += dt;
+      for (const coin of seg.coins) {
+        if (coin.taken && state.time >= coin.respawnAt) coin.taken = false;
+      }
     }
+    updateMissiles(dt);
     placeRacersOnSegments();
     if (state.phase === 'finished') {
       state.finishCelebration += dt;
@@ -418,7 +550,10 @@ function draw() {
 // Deterministic scenes for the entry screenshots: real renders of the game
 // in its title, grid, mid-race and finish states (?shot=title|grid|race|finish).
 function setupShotScene(kind) {
-  resetRace();
+  // Each screenshot shows a different championship track in action.
+  const shotTrack = { race: 1, grid: 2, title: 0, finish: 3 }[kind] ?? 0;
+  selectTrack(shotTrack);
+  state.time = 42.7;
   state.racing = kind !== 'title';
   if (kind === 'title') {
     state.phase = 'title';
@@ -435,7 +570,12 @@ function setupShotScene(kind) {
     state.phase = kind === 'finish' ? 'finished' : 'racing';
     state.raceTime = kind === 'finish' ? 148.6 : 74.3;
     state.player.lap = kind === 'finish' ? TOTAL_LAPS + 1 : 2;
-    state.player.item = 'turbo';
+    state.player.item = kind === 'race' ? 'missile' : 'turbo';
+    state.player.coins = 23;
+    state.player.driftCombo = kind === 'race' ? 3 : 0;
+    state.player.driftChainTimer = 3;
+    state.player.magnetTimer = kind === 'race' ? 4.2 : 0;
+    state.player.shieldTimer = kind === 'race' ? 5.5 : 0;
     state.player.boostTimer = 1.8;
     state.player.speed = MAX_SPEED * 1.12;
     state.player.bestLap = 47.2;
@@ -445,7 +585,7 @@ function setupShotScene(kind) {
       state.finishCelebration = 2;
       state.message = '';
     } else {
-      showMessage('🏁 FINAL LAP!', 3);
+      showMessage('🚀 MISSILE → VEGA!', 3);
       state.player.lap = TOTAL_LAPS;
     }
     // Spread the pack around the player, just before an item-box row so
@@ -453,11 +593,11 @@ function setupShotScene(kind) {
     const itemSeg = segments.find((seg, i) => i > segments.length * 0.3 && seg.itemBoxes.length > 0);
     const base = (itemSeg ? itemSeg.index * SEGMENT_LENGTH : trackLength * 0.42) - SEGMENT_LENGTH * 14;
     state.racers.forEach((racer, i) => {
-      racer.z = increase(base, (i - 3) * SEGMENT_LENGTH * 2.6, trackLength);
+      racer.z = increase(base, (i - 2) * SEGMENT_LENGTH * 3.4, trackLength);
       racer.offset = [-0.5, 0.34, -0.18, 0.58, -0.62, 0.1, -0.36, 0.42][i];
       racer.speed = MAX_SPEED * (0.82 + i * 0.02);
       racer.lap = state.player.lap;
-      racer.progress = (Math.min(racer.lap, TOTAL_LAPS) - 1) + racer.z / trackLength + (i - 3) * 0.002;
+      racer.progress = (Math.min(racer.lap, TOTAL_LAPS) - 1) + racer.z / trackLength + (i - 2) * 0.002;
       if (kind === 'finish' && !racer.isPlayer) {
         racer.finished = i < 4;
         racer.finishTime = racer.finished ? 150.4 + i * 1.9 : null;
@@ -472,6 +612,29 @@ function setupShotScene(kind) {
     state.player.offset = 0.42;
     state.position = increase(state.player.z, -PLAYER_Z, trackLength);
     state.playerX = 0.3;
+    if (kind === 'race') {
+      // Busy cover frame: missile in flight, oil + banana traps, coins,
+      // boost pad and the shortcut sign all on the road ahead.
+      state.missiles = [{
+        z: increase(state.player.z, SEGMENT_LENGTH * 7, trackLength),
+        offset: -0.18, owner: 0, target: 1, life: 5,
+      }];
+      findSegment(increase(state.player.z, SEGMENT_LENGTH * 5, trackLength))
+        .oils.push({ offset: 0.55, owner: 2, age: 3 });
+      findSegment(increase(state.player.z, SEGMENT_LENGTH * 9, trackLength))
+        .bananas.push({ offset: -0.5, owner: 3, age: 3 });
+      const padSeg = findSegment(increase(state.player.z, SEGMENT_LENGTH * 11, trackLength));
+      padSeg.boostPad = { offset: 0.1 };
+      for (let k = 0; k < 5; k++) {
+        findSegment(increase(state.player.z, SEGMENT_LENGTH * (4 + k * 2), trackLength))
+          .coins.push({ offset: -0.55 + k * 0.22, taken: false, respawnAt: 0 });
+      }
+      findSegment(increase(state.player.z, SEGMENT_LENGTH * 13, trackLength))
+        .sprites.push({ kind: 'shortcutSign', offset: 1.45, seed: 7 });
+      state.racers[1].shieldTimer = 6;
+      state.racers[2].boostTimer = 2;
+      state.racers[3].starTimer = 4;
+    }
     placeRacersOnSegments();
   }
   draw();
@@ -493,5 +656,5 @@ if (shotMode) {
   requestAnimationFrame(frame);
 }
 
-window.__neonSunsetGP = { state, resetRace, startCountdown, useItem };
-export { state, resetRace, startCountdown, useItem };
+window.__neonSunsetGP = { state, resetRace, startCountdown, useItem, selectTrack };
+export { state, resetRace, startCountdown, useItem, selectTrack };

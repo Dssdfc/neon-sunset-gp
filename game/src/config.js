@@ -38,6 +38,9 @@ export const ITEM_TYPES = {
   shield: { label: 'SHIELD', icon: '🛡', color: '#00bbf9' },
   banana: { label: 'BANANA', icon: '🍌', color: '#fee440' },
   star:   { label: 'STAR',   icon: '⭐', color: '#ffd60a' },
+  missile:{ label: 'MISSILE',icon: '🚀', color: '#ef476f' },
+  oil:    { label: 'OIL SLICK', icon: '🛢', color: '#adb5bd' },
+  magnet: { label: 'MAGNET', icon: '🧲', color: '#e63946' },
 };
 
 export const KEYS = {
